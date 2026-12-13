@@ -12,6 +12,10 @@ export const CONFIG = {
 export const COMMANDS = new Map([
   // Personal (alphabetical by name)
   [
+    'B',
+    { name: 'Bookmarks', url: 'https://bookmarks.m1n.land/', workspace: 'personal' },
+  ],
+  [
     'C',
     {
       name: 'Gemini',
@@ -24,20 +28,12 @@ export const COMMANDS = new Map([
     { name: 'Gmail', url: 'https://mail.google.com/', workspace: 'personal' },
   ],
   [
-    'B',
+    'P',
     { name: 'Pastebin', url: 'https://paste.m1n.land/', workspace: 'personal' },
   ],
   [
     'R',
     { name: 'RSS feed', url: 'https://owl.report/', workspace: 'personal' },
-  ],
-  [
-    'M',
-    {
-      name: 'Stacks',
-      url: 'https://app.betterstacks.com/',
-      workspace: 'personal',
-    },
   ],
   [
     'T',
