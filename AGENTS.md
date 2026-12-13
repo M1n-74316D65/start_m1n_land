@@ -1,8 +1,9 @@
 # AGENTS.md
 
 High-signal notes for agents working in this repo. `CLAUDE.md` is stale
-(describes a single-file app, Vercel deploy, hand-written service worker, and a
-NewsFeed component — none of that is current). Trust this file.
+(describes a single-file app, Vercel deploy, and a hand-written service worker).
+`NewsFeed` is current: `src/main.js` dynamically imports `./components/NewsFeed.js`.
+Trust this file.
 
 ## Commands
 
