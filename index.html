@@ -42,10 +42,7 @@
   <body>
     <main>
       <header class="zone zone-header">
-        <h1 class="brand">
-          m1n
-          <span>/ start</span>
-        </h1>
+        <h1 class="brand">m1n</h1>
         <tabs-component></tabs-component>
       </header>
       <div class="desk-layout">
@@ -55,22 +52,12 @@
             <div id="search-affordance"></div>
           </div>
         </section>
+        <section class="zone zone-actions" aria-label="Shortcuts">
+          <h2 class="visually-hidden">Shortcuts</h2>
+          <commands-component></commands-component>
+        </section>
         <section class="zone zone-news" aria-label="Wire news">
           <newsfeed-component></newsfeed-component>
-        </section>
-        <section class="zone zone-actions" aria-label="Shortcuts">
-          <commands-component></commands-component>
-          <p class="desk-hints" aria-hidden="true">
-            <span>
-              <kbd>/</kbd>
-              search
-            </span>
-            <span>
-              <kbd>Alt+1–2</kbd>
-              workspace
-            </span>
-            <span>type any key to jump</span>
-          </p>
         </section>
       </div>
     </main>

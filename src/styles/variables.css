@@ -6,11 +6,9 @@
   --layout-search-max: 45rem;
   --letter-spacing-heading: -0.035em;
   --letter-spacing-brand: -0.06em;
-  --space-3xl: 4rem;
   --font-size-lg: 1.25rem;
-  --font-size-heading: 1.75rem;
-  --font-size-clock: clamp(3.75rem, 2.5rem + 5vw, 6.75rem);
-  --font-size-news: 1.25rem;
+  --font-size-clock: clamp(2.5rem, 1.75rem + 3vw, 3.5rem);
+  --font-size-news: 1rem;
   --radius-sm: 0;
   --radius-md: 0;
   --radius-lg: 0;
@@ -21,9 +19,8 @@
   --space-lg: 1rem;
   --space-xl: 1.5rem;
   --space-2xl: 2.5rem;
-  --space: var(--space-md);
 
-  --layout-max: 80rem;
+  --layout-max: 46rem;
   --layout-inset-x: clamp(1rem, 4vw, 3rem);
   --layout-inset-y: var(--space-2xl);
 
@@ -36,7 +33,7 @@
   --color-focus: #343d2b;
   --color-border: #414839;
   --color-border-subtle: #32382c;
-  --color-field: #56604c;
+  --color-field: #68755e;
   --color-accent: #c0d59b;
   --color-accent-foreground: #171916;
   --color-accent-hover: #d6e6bb;
@@ -67,11 +64,8 @@
   --duration-normal: 180ms;
   --duration-slow: 240ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-speed: var(--duration-normal);
-  --transition-speed-fast: var(--duration-fast);
-  --transition-easing: var(--ease-out);
 
-  --shadow-panel: 0 24px 64px color-mix(in srgb, #000000 55%, transparent);
+  --shadow-panel: 0 16px 40px color-mix(in srgb, #000000 40%, transparent);
   --color-scrim: color-mix(in srgb, #171916 78%, transparent);
 }
 
@@ -86,7 +80,7 @@
     --color-focus: #e2e6d8;
     --color-border: #d5d9cd;
     --color-border-subtle: #e3e6dc;
-    --color-field: #a6ae9c;
+    --color-field: #7d8a72;
     --color-accent: #465c2e;
     --color-accent-foreground: #f8f8f4;
     --color-accent-hover: #30451c;
@@ -95,7 +89,7 @@
     --pwa-background-color: #f8f8f4;
     --pwa-theme-color: #f8f8f4;
 
-    --shadow-panel: 0 20px 48px color-mix(in srgb, #242820 14%, transparent);
+    --shadow-panel: 0 12px 32px color-mix(in srgb, #242820 10%, transparent);
     --color-scrim: color-mix(in srgb, #242820 32%, transparent);
   }
 }

@@ -120,6 +120,17 @@ searchTemplate.innerHTML = `
       outline: none;
     }
 
+    .input-container:focus-within {
+      border-bottom-color: var(--color-accent);
+    }
+
+    @media (pointer: coarse) {
+      .clear-btn {
+        width: var(--control-min-height);
+        height: var(--control-min-height);
+      }
+    }
+
     .input::placeholder {
       color: var(--color-text-muted);
       text-transform: none;
@@ -208,7 +219,6 @@ searchTemplate.innerHTML = `
       gap: var(--space-sm);
       padding: var(--space-sm) var(--space-lg);
       border-bottom: 1px solid var(--color-border);
-      border-left: 2px solid var(--color-accent);
       background: var(--color-surface);
       font-family: var(--font-family-display);
       font-size: var(--font-size-xs);
@@ -239,6 +249,15 @@ searchTemplate.innerHTML = `
 
     .suggestions-wrapper {
       min-height: 0;
+    }
+
+    .suggestion-status {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
 
     .suggestions-wrapper:has(.suggestion) {
@@ -427,13 +446,16 @@ searchTemplate.innerHTML = `
         <div class="input-container">
           <input
             class="input"
-            aria-label="Search"
-            title="search"
+            aria-label="Command or search"
             type="text"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="search-suggestions"
+            aria-autocomplete="list"
             placeholder="Type a command or search…"
           />
           <div class="input-trailing">
-            <button type="button" class="clear-btn" aria-label="Clear">×</button>
+            <button type="button" class="clear-btn" aria-label="Clear search">×</button>
             <div class="spinner" aria-hidden="true"></div>
             <span class="search-workspace"></span>
           </div>
@@ -443,7 +465,8 @@ searchTemplate.innerHTML = `
           <span class="search-mode-detail"></span>
         </div>
         <div class="suggestions-wrapper" aria-busy="false">
-          <menu class="suggestions"></menu>
+          <menu class="suggestions" id="search-suggestions" role="listbox"></menu>
+          <span class="suggestion-status" role="status"></span>
         </div>
         <div class="search-panel-footer">
           <span class="footer-hint"><kbd>↑↓</kbd> navigate</span>
@@ -482,6 +505,7 @@ export class Search extends HTMLElement {
   #input;
   #suggestions;
   #suggestionsWrapper;
+  #suggestionStatus;
   #clearBtn;
   #spinner;
   #workspaceLabel;
@@ -493,22 +517,29 @@ export class Search extends HTMLElement {
   #isLoading = false;
   #fetchSeq = 0;
   #fetchAbort;
+  #suggestionTimer;
   #affordance;
   #affordanceHost;
   #boundAffordanceClick;
   #boundWorkspaceChange;
+  #panel;
+  #morphAnimation;
+  #closing = false;
 
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
     this.shadowRoot.appendChild(searchTemplate.content.cloneNode(true));
     this.#dialog = this.shadowRoot.querySelector('.dialog');
+    this.#panel = this.shadowRoot.querySelector('.search-panel');
     this.#form = this.shadowRoot.querySelector('.form');
     this.#input = this.shadowRoot.querySelector('.input');
     this.#suggestions = this.shadowRoot.querySelector('.suggestions');
     this.#suggestionsWrapper = this.shadowRoot.querySelector(
       '.suggestions-wrapper'
     );
+    this.#suggestionStatus =
+      this.shadowRoot.querySelector('.suggestion-status');
     this.#clearBtn = this.shadowRoot.querySelector('.clear-btn');
     this.#spinner = this.shadowRoot.querySelector('.spinner');
     this.#workspaceLabel = this.shadowRoot.querySelector('.search-workspace');
@@ -537,7 +568,6 @@ export class Search extends HTMLElement {
     this.#affordance = document.createElement('button');
     this.#affordance.type = 'button';
     this.#affordance.className = 'search-affordance';
-    this.#affordance.setAttribute('aria-label', 'Open search');
     this.#affordance.innerHTML = `
       <span class="search-affordance-label">Type a command or search…</span>
       <span class="search-affordance-hint"><kbd>/</kbd></span>
@@ -566,7 +596,12 @@ export class Search extends HTMLElement {
 
   #initializeEventListeners() {
     this.#dialog.addEventListener('click', (e) => {
-      if (e.target === this.#dialog) this.#close();
+      if (e.target === this.#dialog) this.#close({ morph: true });
+    });
+
+    this.#dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.#close({ morph: true });
     });
 
     this.#dialog.addEventListener('close', () => {
@@ -575,6 +610,11 @@ export class Search extends HTMLElement {
 
     this.#input.addEventListener('input', () => this.#handleInput());
     this.#input.addEventListener('keydown', (e) => this.#handleKeyDown(e));
+    this.#suggestions.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Escape') {
+        this.#handleKeyDown(e);
+      }
+    });
 
     this.#clearBtn.addEventListener('click', () => {
       this.#fetchAbort?.abort();
@@ -615,6 +655,36 @@ export class Search extends HTMLElement {
     return workspaceManager.getCommandsForWorkspace(this.#activeWorkspaceId);
   }
 
+  /** Keys are globally unique, so resolution ignores the workspace filter. */
+  #globalCommands() {
+    const all = new Map();
+    for (const workspace of workspaceManager.workspaces) {
+      for (const { key, command } of workspace.commands) {
+        all.set(key, command);
+      }
+    }
+    return all;
+  }
+
+  #isOtherWorkspace(command) {
+    return command.workspace && command.workspace !== this.#activeWorkspaceId;
+  }
+
+  #detail(command, suffix = '') {
+    const base = this.#isOtherWorkspace(command)
+      ? `${command.name} · ${command.workspace.charAt(0).toUpperCase() + command.workspace.slice(1)}`
+      : command.name;
+    return suffix ? `${base} · ${suffix}` : base;
+  }
+
+  #searchHost() {
+    try {
+      return new URL(CONFIG.defaultSearchTemplate).hostname;
+    } catch {
+      return 'the web';
+    }
+  }
+
   /** Preview of what Enter will do — mirrors #executeSearch resolution. */
   #resolveMode(value) {
     if (!value) {
@@ -625,18 +695,25 @@ export class Search extends HTMLElement {
       };
     }
 
-    const commands = this.#workspaceCommands();
+    const commands = this.#globalCommands();
     const searchDelimiterIndex = value.indexOf(CONFIG.commandSearchDelimiter);
 
     if (searchDelimiterIndex !== -1) {
       const key = value.slice(0, searchDelimiterIndex).trim();
       const query = value.slice(searchDelimiterIndex + 1).trim();
       const command = commands.get(this.#normalizeKey(key));
-      if (command?.searchTemplate && query) {
+      if (command && query) {
+        if (command.searchTemplate) {
+          return {
+            kind: 'search-cmd',
+            label: 'Search',
+            detail: this.#detail(command, query),
+          };
+        }
         return {
-          kind: 'search-cmd',
+          kind: 'search',
           label: 'Search',
-          detail: `${command.name} · ${query}`,
+          detail: `${this.#searchHost()} · ${query}`,
         };
       }
     }
@@ -649,8 +726,8 @@ export class Search extends HTMLElement {
       if (command?.url && path) {
         return {
           kind: 'path',
-          label: 'Path',
-          detail: `${command.name} / ${path}`,
+          label: 'Open',
+          detail: `${this.#detail(command)} / ${path}`,
         };
       }
     }
@@ -659,8 +736,8 @@ export class Search extends HTMLElement {
     if (directCommand) {
       return {
         kind: 'go',
-        label: 'Go',
-        detail: directCommand.name,
+        label: 'Open',
+        detail: this.#detail(directCommand),
       };
     }
 
@@ -675,7 +752,7 @@ export class Search extends HTMLElement {
     return {
       kind: 'search',
       label: 'Search',
-      detail: value,
+      detail: `${this.#searchHost()} · ${value}`,
     };
   }
 
@@ -690,6 +767,7 @@ export class Search extends HTMLElement {
     // Dialog open: ignore. Shadow retargeting makes event.target the host, not the input.
     if (this.#dialog.open) return;
     if (this.#isEditableTarget(event)) return;
+    if (this.#isInteractiveTarget(event)) return;
 
     if (event.key === '/') {
       event.preventDefault();
@@ -706,6 +784,31 @@ export class Search extends HTMLElement {
       event.preventDefault();
       this.#open(event.key);
     }
+  }
+
+  #isInteractiveTarget(event) {
+    const path =
+      typeof event.composedPath === 'function'
+        ? event.composedPath()
+        : [event.target];
+    for (const el of path) {
+      if (!el || el.nodeType !== 1) continue;
+      if (
+        el.tagName === 'A' ||
+        el.tagName === 'BUTTON' ||
+        el.tagName === 'SELECT'
+      ) {
+        return true;
+      }
+      const role = el.getAttribute ? el.getAttribute('role') : null;
+      if (
+        role &&
+        ['button', 'link', 'tab', 'menuitem', 'option', 'switch'].includes(role)
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   #isEditableTarget(event) {
@@ -726,6 +829,13 @@ export class Search extends HTMLElement {
   }
 
   #open(initialValue) {
+    if (this.#closing) {
+      // Reopened mid-exit: keep the dialog, drop the exit morph.
+      this.#morphAnimation?.cancel();
+      this.#finishMorph();
+      this.#closing = false;
+      return;
+    }
     if (this.#dialog.open) return;
     this.#previousFocus = document.activeElement;
     this.#dialog.showModal();
@@ -738,13 +848,98 @@ export class Search extends HTMLElement {
     } else {
       this.#clearSuggestions();
     }
+    this.#morphIn();
   }
 
-  #close() {
-    if (!this.#dialog.open) return;
+  #morphTransform(fromRect, toRect) {
+    const dx = fromRect.left - toRect.left;
+    const dy = fromRect.top - toRect.top;
+    const sx = fromRect.width / Math.max(1, toRect.width);
+    const sy = fromRect.height / Math.max(1, toRect.height);
+    return `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+  }
+
+  #morphIn() {
+    if (
+      !this.#affordance ||
+      !this.#panel ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const from = this.#affordance.getBoundingClientRect();
+    const to = this.#panel.getBoundingClientRect();
+    if (from.width === 0 || to.width === 0) return;
+    this.#panel.style.transformOrigin = '0 0';
+    const animation = this.#panel.animate(
+      [
+        { transform: this.#morphTransform(from, to), opacity: 0.85 },
+        { transform: 'none', opacity: 1 },
+      ],
+      {
+        duration: 240,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        fill: 'forwards',
+      }
+    );
+    this.#morphAnimation = animation;
+    animation.finished
+      .then(() => this.#finishMorph())
+      .catch(() => this.#finishMorph());
+  }
+
+  #finishMorph() {
+    this.#morphAnimation?.cancel();
+    this.#morphAnimation = null;
+    if (this.#panel) this.#panel.style.transformOrigin = '';
+  }
+
+  #close({ morph = false } = {}) {
+    if (!this.#dialog.open || this.#closing) return;
+    clearTimeout(this.#suggestionTimer);
     this.#fetchAbort?.abort();
     this.#setLoading(false);
-    this.#dialog.close();
+
+    if (
+      !morph ||
+      !this.#affordance ||
+      !this.#panel ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      this.#dialog.close();
+      return;
+    }
+
+    const from = this.#panel.getBoundingClientRect();
+    const to = this.#affordance.getBoundingClientRect();
+    if (from.width === 0 || to.width === 0) {
+      this.#dialog.close();
+      return;
+    }
+    this.#closing = true;
+    this.#panel.style.transformOrigin = '0 0';
+    const animation = this.#panel.animate(
+      [
+        { transform: 'none', opacity: 1 },
+        { transform: this.#morphTransform(to, from), opacity: 0.85 },
+      ],
+      {
+        duration: 160,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        fill: 'forwards',
+      }
+    );
+    this.#morphAnimation = animation;
+    animation.finished
+      .then(() => {
+        this.#closing = false;
+        this.#finishMorph();
+        this.#dialog.close();
+      })
+      .catch(() => {
+        this.#closing = false;
+        this.#finishMorph();
+      });
   }
 
   #handleInput() {
@@ -768,7 +963,7 @@ export class Search extends HTMLElement {
   #handleKeyDown(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      this.#close();
+      this.#close({ morph: true });
       return;
     }
 
@@ -810,11 +1005,16 @@ export class Search extends HTMLElement {
       if (nextIndex >= suggestions.length) nextIndex = 0;
     }
 
+    suggestions.forEach((s) => s.setAttribute('aria-selected', 'false'));
+    suggestions[nextIndex].setAttribute('aria-selected', 'true');
     suggestions[nextIndex].focus();
   }
 
   #clearSuggestions() {
+    clearTimeout(this.#suggestionTimer);
     this.#suggestions.replaceChildren();
+    this.#input.setAttribute('aria-expanded', 'false');
+    if (this.#suggestionStatus) this.#suggestionStatus.textContent = '';
   }
 
   #setLoading(isLoading) {
@@ -854,19 +1054,25 @@ export class Search extends HTMLElement {
       return;
     }
 
-    this.#fetchAbort = new AbortController();
-    const searchSuggestions = await this.#fetchDuckDuckGoSuggestions(
-      query,
-      this.#fetchAbort.signal
-    );
-    if (seq !== this.#fetchSeq) return;
+    // Local matches are already on screen; debounce the network call so a
+    // burst of keystrokes costs one request instead of one per key.
+    clearTimeout(this.#suggestionTimer);
+    this.#suggestionTimer = setTimeout(async () => {
+      if (seq !== this.#fetchSeq) return;
+      this.#fetchAbort = new AbortController();
+      const searchSuggestions = await this.#fetchDuckDuckGoSuggestions(
+        query,
+        this.#fetchAbort.signal
+      );
+      if (seq !== this.#fetchSeq) return;
 
-    const allSuggestions = [
-      ...commandSuggestions,
-      ...searchSuggestions.slice(0, remaining),
-    ];
+      const allSuggestions = [
+        ...commandSuggestions,
+        ...searchSuggestions.slice(0, remaining),
+      ];
 
-    this.#renderSuggestions(allSuggestions, value);
+      this.#renderSuggestions(allSuggestions, value);
+    }, 150);
   }
 
   #findMatchingCommands(value, workspaceCommands) {
@@ -946,10 +1152,11 @@ export class Search extends HTMLElement {
       groups.push({ label: 'Commands', items: commandSuggestions });
     }
     if (searchSuggestions.length > 0) {
-      groups.push({ label: 'Search', items: searchSuggestions });
+      groups.push({ label: 'Web search', items: searchSuggestions });
     }
 
     const fragment = document.createDocumentFragment();
+    let optionIndex = 0;
 
     for (const group of groups) {
       const groupClone = groupTemplate.content.cloneNode(true);
@@ -961,6 +1168,9 @@ export class Search extends HTMLElement {
         const clone = suggestionTemplate.content.cloneNode(true);
         const button = clone.querySelector('.suggestion');
         const body = clone.querySelector('.suggestion-body');
+        button.setAttribute('role', 'option');
+        button.setAttribute('aria-selected', 'false');
+        button.id = `search-suggestion-${optionIndex++}`;
         button.dataset.type = suggestion.type;
 
         if (suggestion.type === 'command') {
@@ -982,6 +1192,13 @@ export class Search extends HTMLElement {
     }
 
     this.#suggestions.appendChild(fragment);
+    this.#input.setAttribute('aria-expanded', 'true');
+    if (this.#suggestionStatus) {
+      this.#suggestionStatus.textContent =
+        suggestions.length === 1
+          ? '1 suggestion available'
+          : `${suggestions.length} suggestions available`;
+    }
   }
 
   #highlightMatch(text, query) {
@@ -1009,31 +1226,57 @@ export class Search extends HTMLElement {
     if (type === 'command') {
       const key = suggestion.dataset.key;
       const url = suggestion.dataset.url;
+      const typed = this.#input.value.trim();
+      const splitAt = typed.search(/[/ ]/);
+      if (
+        splitAt > 0 &&
+        this.#normalizeKey(typed.slice(0, splitAt)) === this.#normalizeKey(key)
+      ) {
+        this.#executeSearch(this.#input.value.trim());
+        return;
+      }
       UsageTracker.recordUsage(key);
       this.#navigateTo(url);
     } else {
       const query = suggestion.dataset.query;
-      this.#executeSearch(query);
+      const typed = this.#input.value.trim();
+      const splitAt = typed.search(/[/ ]/);
+      const scopedKey = splitAt > 0 ? typed.slice(0, splitAt) : '';
+      const scoped = scopedKey
+        ? this.#globalCommands().get(this.#normalizeKey(scopedKey))
+        : null;
+      if (scoped?.searchTemplate) {
+        this.#executeSearch(`${scopedKey} ${query}`);
+      } else {
+        this.#executeSearch(query);
+      }
     }
   }
 
   #executeSearch(value) {
     if (!value) return;
 
-    const workspaceCommands = this.#workspaceCommands();
+    const allCommands = this.#globalCommands();
     const searchDelimiterIndex = value.indexOf(CONFIG.commandSearchDelimiter);
 
     if (searchDelimiterIndex !== -1) {
       const key = value.slice(0, searchDelimiterIndex).trim();
       const query = value.slice(searchDelimiterIndex + 1).trim();
       const normKey = this.#normalizeKey(key);
-      const command = workspaceCommands.get(normKey);
+      const command = allCommands.get(normKey);
 
-      if (command && command.searchTemplate) {
-        UsageTracker.recordUsage(normKey);
+      if (command && query) {
+        if (command.searchTemplate) {
+          UsageTracker.recordUsage(normKey);
+          this.#navigateTo(
+            command.url +
+              command.searchTemplate.replace('{}', encodeURIComponent(query))
+          );
+          return;
+        }
+        // Known key without in-site search: search the web for the query alone.
         this.#navigateTo(
-          command.url +
-            command.searchTemplate.replace('{}', encodeURIComponent(query))
+          CONFIG.defaultSearchTemplate.replace('{}', encodeURIComponent(query))
         );
         return;
       }
@@ -1044,22 +1287,33 @@ export class Search extends HTMLElement {
       const key = value.slice(0, pathDelimiterIndex).trim();
       const path = value.slice(pathDelimiterIndex + 1).trim();
       const normKey = this.#normalizeKey(key);
-      const command = workspaceCommands.get(normKey);
+      const command = allCommands.get(normKey);
 
       if (command && command.url) {
         UsageTracker.recordUsage(normKey);
-        const separator = command.url.endsWith('/') ? '' : '/';
-        this.#navigateTo(`${command.url}${separator}${path}`);
+        let origin = command.url;
+        try {
+          origin = new URL(command.url).origin;
+        } catch {}
+        this.#navigateTo(`${origin}/${path}`);
         return;
       }
     }
 
     const normValue = this.#normalizeKey(value);
-    const directCommand = workspaceCommands.get(normValue);
+    const directCommand = allCommands.get(normValue);
     if (directCommand) {
       UsageTracker.recordUsage(normValue);
       this.#navigateTo(directCommand.url);
       return;
+    }
+
+    for (const [key, command] of allCommands.entries()) {
+      if (command.name.toLowerCase() === value.toLowerCase()) {
+        UsageTracker.recordUsage(key);
+        this.#navigateTo(command.url);
+        return;
+      }
     }
 
     if (this.#isUrl(value)) {

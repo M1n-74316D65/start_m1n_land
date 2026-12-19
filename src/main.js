@@ -4,6 +4,21 @@ import './styles/layout.css';
 import { workspaceManager } from './lib/WorkspaceManager.js';
 import { getThemeColor } from './pwa-tokens.js';
 
+function showLoadError() {
+  if (document.querySelector('.load-error')) return;
+  const banner = document.createElement('div');
+  banner.className = 'load-error';
+  banner.setAttribute('role', 'alert');
+  const message = document.createElement('p');
+  message.textContent = "Part of this page couldn't load.";
+  const reload = document.createElement('button');
+  reload.type = 'button';
+  reload.textContent = 'Reload';
+  reload.addEventListener('click', () => window.location.reload());
+  banner.append(message, reload);
+  document.querySelector('main')?.appendChild(banner);
+}
+
 function checkForSWUpdate() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistration().then((registration) => {
@@ -25,6 +40,7 @@ function updatePWACache() {
 
 function initOfflineDetection() {
   if ('onLine' in navigator) {
+    if (!navigator.onLine) document.body.classList.add('offline');
     window.addEventListener('offline', () => {
       document.body.classList.add('offline');
       console.log('Offline mode active');
@@ -44,7 +60,9 @@ function updateThemeColor() {
       .trim() || getThemeColor(isDark);
 
   document
-    .querySelector('meta[name="theme-color"]')
+    .querySelector(
+      `meta[name="theme-color"][media*="${isDark ? 'dark' : 'light'}"]`
+    )
     ?.setAttribute('content', color);
 
   document
@@ -57,13 +75,13 @@ function initKeyboardShortcuts() {
     if (
       (event.ctrlKey || event.metaKey) &&
       event.shiftKey &&
-      event.key === 'r'
+      event.key.toLowerCase() === 'r'
     ) {
       event.preventDefault();
       updatePWACache();
     }
 
-    if ((event.altKey || event.metaKey) && /^[1-9]$/.test(event.key)) {
+    if (event.altKey && !event.metaKey && /^[1-9]$/.test(event.key)) {
       event.preventDefault();
       const tabIndex = parseInt(event.key) - 1;
       if (tabIndex < workspaceManager.workspaces.length) {
@@ -105,11 +123,13 @@ document.addEventListener('DOMContentLoaded', () => {
   ];
 
   Promise.allSettled(components).then((results) => {
+    const failed = results.some((result) => result.status === 'rejected');
     results.forEach((result, index) => {
       if (result.status === 'rejected') {
         console.error(`Failed to load component ${index}:`, result.reason);
       }
     });
+    if (failed) showLoadError();
   });
 
   checkForSWUpdate();

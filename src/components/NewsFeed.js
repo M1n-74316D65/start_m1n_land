@@ -3,54 +3,6 @@ import { CONFIG } from '../config.js';
 const API_URL = 'https://news.m1n.land/api/feed?limit=5&hours=24';
 const WIRE_URL = 'https://news.m1n.land/';
 const REFRESH_INTERVAL = 10 * 60 * 1000;
-const SOURCE_ORDER = [
-  'hn',
-  'verge',
-  'arstechnica',
-  'register',
-  'phoronix',
-  'wired',
-  'engadget',
-  'slashdot',
-  'appleinsider',
-  'daringfireball',
-  'lwn',
-  'bleepingcomputer',
-  'hackaday',
-  'cloudflare',
-  'bbc',
-  'npr',
-  'guardian',
-  'aljazeera',
-  'reuters',
-  'cnbc',
-  'fortune',
-  'wsj',
-  'nature',
-  'quantamag',
-  'newscientist',
-  'sciencedaily',
-  'polygon',
-  'pcgamer',
-  'gamespot',
-  'avclub',
-  'variety',
-  'newyorker',
-  'politico',
-  'thehill',
-  'vox',
-  'elpais',
-  'elpais-espana',
-  'eldiario',
-  'lavanguardia',
-  'elmundo',
-  'elespanol',
-  '20minutos',
-  'europapress',
-  'xataka',
-  'genbeta',
-];
-
 const newsTemplate = document.createElement('template');
 newsTemplate.innerHTML = `
   <style>
@@ -73,7 +25,7 @@ newsTemplate.innerHTML = `
     }
     .wordmark {
       margin: 0;
-      font: italic 400 2.5rem/1 var(--font-family-reading);
+      font: italic 400 1.75rem/1 var(--font-family-reading);
       letter-spacing: -0.04em;
     }
     .news-window {
@@ -89,7 +41,7 @@ newsTemplate.innerHTML = `
     }
     .story {
       min-width: 0;
-      padding: var(--space-lg) 0;
+      padding: var(--space-md) 0;
       border-bottom: 1px solid var(--color-border-subtle);
     }
     .story-top {
@@ -122,7 +74,7 @@ newsTemplate.innerHTML = `
       height: 0.4rem;
       margin-right: var(--space-sm);
       flex: none;
-      background: var(--source-color, var(--color-text-muted));
+      background: var(--color-field);
     }
     .source-name {
       min-width: 0;
@@ -206,7 +158,7 @@ newsTemplate.innerHTML = `
     .loading-title {
       display: block;
       background: var(--color-surface);
-      animation: skeletonPulse 1.8s var(--ease-out) infinite;
+      animation: skeletonPulse 2.4s var(--ease-out) infinite;
     }
     @keyframes skeletonPulse {
       0%,
@@ -214,7 +166,7 @@ newsTemplate.innerHTML = `
         opacity: 1;
       }
       50% {
-        opacity: 0.5;
+        opacity: 0.78;
       }
     }
     .loading-source {
@@ -318,10 +270,9 @@ newsTemplate.innerHTML = `
       </div>
       <div class="news-message" data-state="empty" hidden>
         <p>Nothing in this window. Open wire to choose another section.</p>
-        <button class="retry" type="button">Retry</button>
       </div>
       <div class="news-message" data-state="error" role="alert" hidden>
-        <p class="error-text">Wire is unavailable right now. Try again.</p>
+        <p class="error-text">Couldn't load headlines.</p>
         <button class="retry" type="button">Retry</button>
       </div>
     </div>
@@ -362,36 +313,12 @@ function safeHttpUrl(value) {
   }
 }
 
-function hashSlug(slug) {
-  let hash = 0;
-  for (let index = 0; index < slug.length; index++) {
-    hash = (hash * 31 + slug.charCodeAt(index)) >>> 0;
-  }
-  return hash;
-}
-
-function sourceColor(slug) {
-  const sourceIndex = SOURCE_ORDER.indexOf(slug);
-  const hue =
-    (((sourceIndex >= 0 ? sourceIndex : hashSlug(slug)) * 137.508) % 360) / 30;
-  const saturation = 0.45;
-  const lightness = 0.55;
-  const chroma = saturation * Math.min(lightness, 1 - lightness);
-  const channel = (offset) => {
-    const k = (hue + offset) % 12;
-    const value = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    return Math.round(value * 255)
-      .toString(16)
-      .padStart(2, '0');
-  };
-  return `#${channel(0)}${channel(8)}${channel(4)}`;
-}
-
 export class NewsFeed extends HTMLElement {
   #intervalId;
   #abortController;
   #lastFetch = 0;
   #hasContent = false;
+  #hasSettled = false;
   #boundVisibilityChange;
 
   constructor() {
@@ -448,7 +375,7 @@ export class NewsFeed extends HTMLElement {
     this.#abortController?.abort();
     this.#abortController = new AbortController();
     this.#lastFetch = Date.now();
-    if (!this.#hasContent) this.#setState('loading');
+    if (!this.#hasSettled) this.#setState('loading');
     this.shadowRoot.querySelector('[data-state="refresh-error"]').hidden = true;
 
     try {
@@ -461,16 +388,26 @@ export class NewsFeed extends HTMLElement {
       this.#render(data.headlines);
     } catch (error) {
       if (error.name === 'AbortError') return;
+      this.#hasSettled = true;
       if (this.#hasContent) {
         this.shadowRoot.querySelector('[data-state="refresh-error"]').hidden =
           false;
       } else {
+        const errorText = this.shadowRoot.querySelector(
+          '[data-state="error"] .error-text'
+        );
+        if (errorText) {
+          errorText.textContent = navigator.onLine
+            ? "Couldn't load headlines."
+            : "You're offline. Headlines will load when you reconnect.";
+        }
         this.#setState('error');
       }
     }
   }
 
   #render(headlines) {
+    this.#hasSettled = true;
     const fragment = document.createDocumentFragment();
     let count = 0;
 
@@ -490,7 +427,6 @@ export class NewsFeed extends HTMLElement {
       const clone = storyTemplate.content.cloneNode(true);
       const source = clone.querySelector('.source');
       source.href = `${WIRE_URL}source/${encodeURIComponent(sourceSlug)}`;
-      source.style.setProperty('--source-color', sourceColor(sourceSlug));
       source.setAttribute(
         'aria-label',
         `${headline.sourceName || sourceSlug} on wire`
@@ -532,10 +468,24 @@ export class NewsFeed extends HTMLElement {
       return;
     }
 
-    this.shadowRoot
-      .querySelector('[data-state="success"]')
-      .replaceChildren(fragment);
+    const successList = this.shadowRoot.querySelector('[data-state="success"]');
+    const active = this.shadowRoot.activeElement;
+    if (this.#hasContent && active && successList.contains(active)) {
+      // Refresh would destroy the focused headline; keep the current list.
+      return;
+    }
+    const isFirstRender = successList.children.length === 0;
+    successList.replaceChildren(fragment);
     this.#setState('success');
+    if (
+      isFirstRender &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      successList.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 180,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      });
+    }
   }
 }
 

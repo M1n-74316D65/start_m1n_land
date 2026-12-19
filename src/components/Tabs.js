@@ -67,12 +67,12 @@ tabsTemplate.innerHTML = `
       }
     }
   </style>
-  <nav class="tabs-container" role="tablist" aria-label="Workspaces"></nav>
+  <nav class="tabs-container" aria-label="Workspaces"></nav>
 `;
 
 const tabTemplate = document.createElement('template');
 tabTemplate.innerHTML = `
-  <button class="tab" type="button" role="tab" aria-selected="false">
+  <button class="tab" type="button" aria-pressed="false">
     <span class="tab-key" aria-hidden="true"></span>
     <span class="tab-name"></span>
   </button>
@@ -103,12 +103,16 @@ export class Tabs extends HTMLElement {
       tab.dataset.workspaceId = workspace.id;
       tabKey.textContent = index + 1;
       tabName.textContent = workspace.name;
+      tab.setAttribute(
+        'aria-label',
+        `${workspace.name} workspace, shortcut Alt+${index + 1}`
+      );
 
       if (workspace.id === activeId) {
         tab.classList.add('active');
-        tab.setAttribute('aria-selected', 'true');
+        tab.setAttribute('aria-pressed', 'true');
       } else {
-        tab.setAttribute('aria-selected', 'false');
+        tab.setAttribute('aria-pressed', 'false');
       }
 
       this.#tabsContainer.appendChild(clone);
@@ -160,7 +164,7 @@ export class Tabs extends HTMLElement {
     this.#tabsContainer.querySelectorAll('.tab').forEach((tab) => {
       const isActive = tab.dataset.workspaceId === workspaceId;
       tab.classList.toggle('active', isActive);
-      tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      tab.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
   }
 

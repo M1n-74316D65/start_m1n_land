@@ -75,8 +75,8 @@ as custom elements (`<clock-component>`, `<tabs-component>`,
 
 Keyboard shortcuts (for context when editing `src/main.js` or `Search.js`): `/`
 opens search empty; any printable key opens search seeded with that key;
-`Alt`/`Meta`+`1-9` switches workspace; `Ctrl+Shift+R` posts `UPDATE_CACHE` to
-the service worker.
+`Alt`+`1-9` switches workspace; `Ctrl+Shift+R` posts `UPDATE_CACHE` to the
+service worker.
 
 ## Deploy
 

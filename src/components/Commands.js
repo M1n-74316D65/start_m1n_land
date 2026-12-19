@@ -2,7 +2,7 @@ import { workspaceManager } from '../lib/WorkspaceManager.js';
 import { UsageTracker } from '../lib/UsageTracker.js';
 import { CONFIG } from '../config.js';
 
-const WIDE_TILE_COUNT = 2;
+const PROMOTED_COUNT = 2;
 
 const commandsTemplate = document.createElement('template');
 commandsTemplate.innerHTML = `
@@ -24,9 +24,8 @@ commandsTemplate.innerHTML = `
       list-style: none;
       margin: 0;
       padding: 0;
-      transition: opacity var(--duration-normal) var(--ease-out);
     }
-    @container (min-width: 30rem) {
+    @container (min-width: 36rem) {
       .commands {
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
@@ -34,8 +33,11 @@ commandsTemplate.innerHTML = `
     .commands > li {
       min-width: 0;
     }
-    .commands.switching {
-      opacity: 0.55;
+    .commands-empty {
+      grid-column: 1 / -1;
+      color: var(--color-text-muted);
+      font-size: var(--font-size-sm);
+      padding: var(--space-md) 0;
     }
     .command {
       display: flex;
@@ -52,11 +54,6 @@ commandsTemplate.innerHTML = `
       transition:
         background var(--duration-fast) var(--ease-out),
         border-color var(--duration-fast) var(--ease-out);
-    }
-    .command.wide {
-      background: var(--color-surface);
-      box-shadow: inset 2px 0 0 var(--color-accent);
-      padding-inline: var(--space-sm);
     }
     .command:hover,
     .command:active {
@@ -92,11 +89,6 @@ commandsTemplate.innerHTML = `
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      font-size: var(--font-size-sm);
-    }
-    .command.wide::after {
-      content: '↗';
-      color: var(--color-accent);
       font-size: var(--font-size-md);
     }
     .command:hover .key {
@@ -108,12 +100,6 @@ commandsTemplate.innerHTML = `
       }
       .command {
         padding-inline: 0;
-      }
-      .command.wide {
-        padding-inline: var(--space-sm);
-      }
-      .command.wide::after {
-        display: none;
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -145,6 +131,7 @@ commandTemplate.innerHTML = `
 export class Commands extends HTMLElement {
   #activeWorkspaceId;
   #boundWorkspaceChange;
+  #switchAnimation;
 
   constructor() {
     super();
@@ -172,13 +159,21 @@ export class Commands extends HTMLElement {
     }
   }
 
+  #renderEmpty(commandsContainer) {
+    const empty = document.createElement('li');
+    empty.className = 'commands-empty';
+    empty.textContent = `No shortcuts in ${workspaceManager.activeWorkspace?.name || 'this workspace'}.`;
+    commandsContainer.replaceChildren(empty);
+    commandsContainer.style.display = 'grid';
+  }
+
   render() {
     const commandsContainer = this.shadowRoot.querySelector('.commands');
     const fragment = this.createCommandsFragment();
     const count = fragment.children.length;
 
     if (count === 0) {
-      commandsContainer.style.display = 'none';
+      this.#renderEmpty(commandsContainer);
       return;
     }
 
@@ -189,60 +184,78 @@ export class Commands extends HTMLElement {
     const commandsContainer = this.shadowRoot.querySelector('.commands');
     if (!commandsContainer) return;
 
-    commandsContainer.classList.add('switching');
-
-    requestAnimationFrame(() => {
+    const swap = () => {
       const fragment = this.createCommandsFragment();
-      const count = fragment.children.length;
-
-      if (count === 0) {
-        commandsContainer.style.display = 'none';
-        commandsContainer.classList.remove('switching');
+      if (fragment.children.length === 0) {
+        this.#renderEmpty(commandsContainer);
         return;
       }
-
       commandsContainer.replaceChildren(fragment);
       commandsContainer.style.display = 'grid';
+    };
 
-      commandsContainer.style.animation = 'none';
-      commandsContainer.offsetHeight;
-      commandsContainer.style.animation = '';
+    const startOpacity = getComputedStyle(commandsContainer).opacity;
+    this.#switchAnimation?.cancel();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      swap();
+      return;
+    }
 
-      requestAnimationFrame(() => {
-        commandsContainer.classList.remove('switching');
-      });
-    });
+    const fadeOut = commandsContainer.animate(
+      [{ opacity: startOpacity }, { opacity: 0 }],
+      {
+        duration: 120,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        fill: 'forwards',
+      }
+    );
+    this.#switchAnimation = fadeOut;
+    fadeOut.finished
+      .then(() => {
+        swap();
+        const fadeIn = commandsContainer.animate(
+          [{ opacity: 0 }, { opacity: 1 }],
+          {
+            duration: 180,
+            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+            fill: 'forwards',
+          }
+        );
+        this.#switchAnimation = fadeIn;
+        return fadeIn.finished.then(() => fadeIn.cancel());
+      })
+      .catch(() => {});
   }
 
   /** Top N keys: recent first, fill with frequent. */
-  #getWideKeys(commandKeys) {
-    const wide = [];
+  #getPromotedKeys(commandKeys) {
+    const promoted = [];
     const seen = new Set();
 
     for (const { commandKey } of UsageTracker.getRecentCommands(
       commandKeys,
-      WIDE_TILE_COUNT
+      PROMOTED_COUNT
     )) {
       if (!seen.has(commandKey)) {
-        wide.push(commandKey);
+        promoted.push(commandKey);
         seen.add(commandKey);
       }
     }
 
-    if (wide.length < WIDE_TILE_COUNT) {
+    if (promoted.length < PROMOTED_COUNT) {
       for (const { commandKey } of UsageTracker.getFrequentCommands(
         commandKeys,
-        WIDE_TILE_COUNT * 2
+        PROMOTED_COUNT * 2
       )) {
         if (!seen.has(commandKey)) {
-          wide.push(commandKey);
+          promoted.push(commandKey);
           seen.add(commandKey);
-          if (wide.length >= WIDE_TILE_COUNT) break;
+          if (promoted.length >= PROMOTED_COUNT) break;
         }
       }
     }
 
-    return wide;
+    return promoted;
   }
 
   createCommandsFragment() {
@@ -258,39 +271,27 @@ export class Commands extends HTMLElement {
     }
 
     const keys = entries.map(([key]) => key);
-    const wideKeys = this.#getWideKeys(keys);
-    const wideSet = new Set(wideKeys);
+    const promotedKeys = this.#getPromotedKeys(keys);
+    const promotedSet = new Set(promotedKeys);
 
     const ordered = [
-      ...wideKeys
+      ...promotedKeys
         .map((key) => entries.find(([k]) => k === key))
         .filter(Boolean),
-      ...entries.filter(([key]) => !wideSet.has(key)),
+      ...entries.filter(([key]) => !promotedSet.has(key)),
     ];
 
     for (const [key, { name, url }] of ordered) {
-      const commandClone = this.createCommandElement(
-        key,
-        name,
-        url,
-        wideSet.has(key)
-      );
-      fragment.appendChild(commandClone);
+      fragment.appendChild(this.createCommandElement(key, name, url));
     }
     return fragment;
   }
 
-  createCommandElement(key, name, url, isWide = false) {
+  createCommandElement(key, name, url) {
     const clone = commandTemplate.content.cloneNode(true);
-    const li = clone.querySelector('li');
     const command = clone.querySelector('.command');
     command.href = url;
     if (CONFIG.openLinksInNewTab) command.target = '_blank';
-    if (isWide) {
-      li.classList.add('wide');
-      command.classList.add('wide');
-      command.setAttribute('data-featured', 'true');
-    }
     command.addEventListener('click', () => {
       UsageTracker.recordUsage(key);
     });
