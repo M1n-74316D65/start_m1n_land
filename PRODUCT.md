@@ -27,7 +27,7 @@ time spent on the page is failure, not engagement.
 
 Keyboard-first launch plus a quiet wire scan. One globally unique key launches a
 destination, `key<space>query` searches inside it, and `key/path` jumps to a
-path on it; anything else falls back to Kagi search. Beside the shortcuts sit
+path on it; anything else falls back to Brave search. Beside the shortcuts sit
 wire's five latest chronological headlines from the last 24 hours, with no
 ranking, points, or engagement metadata. A bookmarks bar cannot search inside a
 site from one key, and a generic new-tab page cannot offer this owner's exact
@@ -49,7 +49,7 @@ Capabilities, all confirmed in code:
 
 - Three-mode command parser in `Search.js`: bare key navigates, `key query` uses
   the command's `searchTemplate`, `key/path` appends a path to the command
-  origin; unmatched input uses `CONFIG.defaultSearchTemplate` (Kagi). Command
+  origin; unmatched input uses `CONFIG.defaultSearchTemplate` (Brave). Command
   keys are case-insensitive and globally unique across the single `COMMANDS` Map
   in `src/config.js` — adding a shortcut means adding an entry there.
 - Workspaces `personal` and `dev`, grouped by the `workspace` field, persisted

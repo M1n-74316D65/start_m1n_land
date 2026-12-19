@@ -55,7 +55,7 @@ as custom elements (`<clock-component>`, `<tabs-component>`,
   worker), refreshes every 10 min, and renders loading, empty, error/retry, and
   success states. Workspace-agnostic.
 
-- `src/config.js` — `CONFIG` (delimiters, default search = Kagi,
+- `src/config.js` — `CONFIG` (delimiters, default search = Brave,
   suggestionLimit, workspace storage key) and `COMMANDS` Map. **Add/edit
   shortcuts here.** Each entry:
   `{ name, url, searchTemplate?, workspace, suggestions? }`. Keys are globally
@@ -69,7 +69,7 @@ as custom elements (`<clock-component>`, `<tabs-component>`,
   `Commands.js` (recent-then-frequent, top 2).
 - `src/components/Search.js` — the command parser. Three input modes: bare key
   (navigate), `key<space>query` (uses `searchTemplate`), `key/path` (origin +
-  path). Falls back to `CONFIG.defaultSearchTemplate` (Kagi). DuckDuckGo `/ac/`
+  path). Falls back to `CONFIG.defaultSearchTemplate` (Brave). DuckDuckGo `/ac/`
   endpoint supplies autocomplete suggestions. Commands are case-insensitive
   unless `CONFIG.commandCaseSensitive` is true.
 
